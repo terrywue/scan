@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>財產條碼行動盤點系統</title>
+  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f0f2f5; margin: 0; padding: 12px; color: #202124; }
+    .header { background: #1a73e8; color: white; padding: 14px 16px; border-radius: 12px; margin-bottom: 12px; }
+    .header h2 { margin: 0 0 6px 0; font-size: 18px; }
+    .stats { font-size: 13px; opacity: 0.95; display: flex; justify-content: space-between; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+    .tab-btn { flex: 1; padding: 10px 4px; border: none; border-radius: 8px; background: #e4e6eb; color: #4b4f56; font-weight: bold; font-size: 14px; cursor: pointer; }
+    .tab-btn.active { background: #1a73e8; color: white; }
+    .card { background: white; border-radius: 12px; padding: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); margin-bottom: 12px; }
+    .hidden { display: none !important; }
+    label { font-weight: bold; display: block; margin-bottom: 6px; font-size: 14px; color: #3c4043; }
+    select, input[type="text"] { width: 100%; padding: 11px; font-size: 16px; border-radius: 8px; border: 1px solid #dadce0; margin-bottom: 12px; }
+    .btn { width: 100%; padding: 12px; font-size: 16px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; background: #1a73e8; color: white; margin-bottom: 8px; text-align: center; display: block; }
+    .btn:disabled { background: #9aa0a6; cursor: not-allowed; }
+    .btn-secondary { background: #5f6368; }
+    .btn-success { background: #1e8e3e; }
+    .btn-outline { background: white; color: #1a73e8; border: 1px solid #1a73e8; }
+    #reader { width: 100%; border-radius: 8px; overflow: hidden; margin-bottom: 12px; background: #000; }
+    #status { padding: 12px; border-radius: 8px; font-weight: bold; font-size: 14px; margin-bottom: 12px; white-space: pre-line; }
+    .st-success { background: #e6f4ea; color: #137333; }
+    .st-warn { background: #fef7e0; color: #b06000; }
+    .st-error { background: #fce8e6; color: #c5221f; }
+    .st-info { background: #e8f0fe; color: #1967d2; }
+    .item-detail { background: #f8f9fa; border-left: 4px solid #1a73e8; padding: 12px; border-radius: 6px; margin-bottom: 12px; font-size: 14px; line-height: 1.6; }
+    .quick-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .tag { background: #e8f0fe; color: #1967d2; border: none; padding: 6px 10px; border-radius: 16px; font-size: 13px; cursor: pointer; }
+    .area-row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
+    .area-row input { margin-bottom: 0; flex: 1; padding: 8px 10px; }
+    .area-del { width: auto; padding: 8px 12px; margin-bottom: 0; background: #fce8e6; color: #c5221f; }
+    #syncBadge { font-size: 12px; color: #5f6368; text-align: right; margin-top: 4px; }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <h2>📋 財產條碼行動盤點</h2>
+    <div class="stats">
+      <span id="statText">⏳ 正在連線下載清冊...</span>
+      <span onclick="refreshData(true)" style="text-decoration:underline; cursor:pointer;">🔄 同步</span>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('scan', this)">📷 掃描盤點</button>
+    <button class="tab-btn" onclick="switchTab('areas', this)">📍 區域管理</button>
+    <button class="tab-btn" onclick="switchTab('upload', this)">📂 匯入公版</button>
+  </div>
+
+  <div id="status" class="hidden"></div>
+
+  <!-- 分頁 1：掃描盤點 -->
+  <div id="tab-scan">
+    <div class="card">
+      <label for="areaSelect">目前盤點區域：</label>
+      <select id="areaSelect"></select>
+
+      <button id="toggleCamBtn" class="btn" onclick="toggleCamera()">📷 開啟鏡頭連續掃描</button>
+      <div id="reader" class="hidden"></div>
+
+      <!-- 掃描到物件後的確認區 -->
+      <div id="confirmBox" class="hidden">
+        <div class="item-detail" id="itemInfo"></div>
+        <label for="noteInput">備註細節（選填）：</label>
+        <div class="quick-tags">
+          <button type="button" class="tag" onclick="addTag('標籤破損')">+ 標籤破損</button>
+          <button type="button" class="tag" onclick="addTag('待報廢')">+ 待報廢</button>
+          <button type="button" class="tag" onclick="addTag('外借中')">+ 外借中</button>
+          <button type="button" class="tag" onclick="addTag('位置變更')">+ 位置變更</button>
+        </div>
+        <input type="text" id="noteInput" placeholder="輸入異常狀況或細節...">
+        <div style="display: flex; gap: 8px;">
+          <button class="btn btn-success" id="confirmBtn" onclick="submitConfirm()">✅ 確認盤點寫入</button>
+          <button class="btn btn-secondary" style="width: 35%;" onclick="cancelConfirm()">取消</button>
+        </div>
+      </div>
+
+      <!-- 手動輸入區 -->
+      <div id="manualBox" style="display: flex; gap: 8px; margin-top: 8px;">
+        <input type="text" id="manualCode" placeholder="輸入財產編號（支援末幾碼模糊找）..." style="margin-bottom:0;" onkeypress="if(event.key==='Enter') manualLookup()">
+        <button class="btn" onclick="manualLookup()" style="width: 32%; margin-bottom:0;">查詢</button>
+      </div>
+      <div id="syncBadge"></div>
+    </div>
+
+    <div class="card">
+      <button class="btn btn-outline" style="margin-bottom:0; color:#d93025; border-color:#d93025;" onclick="promptUndo()">↩️ 誤刷還原盤點</button>
+    </div>
+  </div>
+
+  <!-- 分頁 2：區域管理 -->
+  <div id="tab-areas" class="hidden">
+    <div class="card">
+      <label>編輯盤點區域清單：</label>
+      <div id="areaListContainer"></div>
+      <button class="btn btn-outline" onclick="addAreaInput()">➕ 新增一個區域</button>
+      <button class="btn btn-success" id="saveAreaBtn" onclick="saveAreaList()">💾 儲存並同步區域</button>
+    </div>
+  </div>
+
+  <!-- 分頁 3：匯入公版 -->
+  <div id="tab-upload" class="hidden">
+    <div class="card">
+      <label>上傳當年公版清冊（.xlsx）：</label>
+      <p style="font-size:13px; color:#5f6368; line-height:1.5;">
+        ⚠️ 匯入新檔案將會<strong>覆蓋</strong>目前的「保管人清冊」，並<strong>清空重置</strong>「已盤點」紀錄。
+      </p>
+      <input type="file" id="excelFile" accept=".xlsx" style="margin-bottom:14px; font-size:15px;">
+      <button class="btn" id="uploadBtn" onclick="handleUpload()">⬆️ 上傳並匯入系統</button>
+    </div>
+  </div>
+
+  <script>
+    // 👇👇👇 請把下面這串引號內的文字，換成你的 Google Apps Script 網頁應用程式網址 (/exec) 👇👇👇
+    const GAS_API_URL = "https://script.google.com/macros/s/AKfycbwNSMuWNZ9WhXii7FU8PH26FSy-d47w8QaZ-JgsFog12tlbrmGyztYNV6NF13xJAs1PtQ/exec";
+
+    let html5QrCode = null;
+    let isScanning = false;
+    let isPaused = false;
+    let currentAreas = [];
+    let uncountedMap = new Map();
+    let countedMap = new Map();
+    let pendingItem = null;
+    let pendingSyncCount = 0;
+
+    // 呼叫 GAS 後端 API 的共用函式
+    async function callGasApi(payload) {
+      const response = await fetch(GAS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload)
+      });
+      return await response.json();
+    }
+
+    window.onload = () => refreshData(false);
+
+    function cleanStr(str) {
+      return String(str || "").replace(/[\s\u3000\u00A0]/g, "");
+    }
+
+    function switchTab(tabName, btn) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      ['scan', 'areas', 'upload'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== tabName);
+      });
+      hideStatus();
+    }
+
+    function showStatus(msg, type) {
+      const el = document.getElementById("status");
+      el.innerText = msg;
+      el.className = type;
+    }
+    function hideStatus() {
+      document.getElementById("status").className = "hidden";
+    }
+
+    function playBeep(isSuccess) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        osc.type = isSuccess ? "sine" : "sawtooth";
+        osc.frequency.setValueAtTime(isSuccess ? 880 : 220, ctx.currentTime);
+        osc.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + (isSuccess ? 0.12 : 0.3));
+      } catch (e) {}
+    }
+
+    async function refreshData(showToast) {
+      if (showToast) showStatus("⏳ 正在與雲端試算表同步...", "st-info");
+      try {
+        const data = await callGasApi({ action: "getInitialData" });
+        if (data.status !== "success") throw new Error(data.message);
+        
+        currentAreas = data.areas;
+        uncountedMap.clear();
+        countedMap.clear();
+        data.uncounted.forEach(item => uncountedMap.set(item.cleanCode, item));
+        data.counted.forEach(item => countedMap.set(item.cleanCode, item));
+
+        renderAreaSelect();
+        renderAreaEditor();
+        updateStatsUI();
+        if (showToast) showStatus("✅ 已與雲端同步最新進度！", "st-success");
+      } catch (err) {
+        showStatus("❌ 連線失敗，請檢查 GAS_API_URL 是否設定正確：" + err.message, "st-error");
+      }
+    }
+
+    function updateStatsUI() {
+      const u = uncountedMap.size;
+      const c = countedMap.size;
+      document.getElementById("statText").innerText = `已盤點：${c} / 總數：${u + c}（剩餘 ${u}）`;
+    }
+
+    function updateSyncBadge() {
+      const el = document.getElementById("syncBadge");
+      el.innerText = pendingSyncCount > 0 ? `☁️ 背景同步中（剩餘 ${pendingSyncCount} 筆寫入試算表）...` : "☁️ 所有紀錄已同步至試算表";
+    }
+
+    function renderAreaSelect() {
+      const sel = document.getElementById("areaSelect");
+      const prevVal = sel.value;
+      sel.innerHTML = '<option value="">-- 請選擇盤點區域 --</option>';
+      currentAreas.forEach((area, idx) => {
+        const opt = document.createElement("option");
+        opt.value = area;
+        opt.text = `${idx + 1}. ${area}`;
+        sel.appendChild(opt);
+      });
+      if (currentAreas.includes(prevVal)) sel.value = prevVal;
+    }
+
+    // === 獨立網頁模式：100% 支援即時連續鏡頭掃描！ ===
+    function toggleCamera() {
+      const area = document.getElementById("areaSelect").value;
+      if (!area && !isScanning) {
+        alert("※ 請先選擇目前盤點區域！");
+        return;
+      }
+
+      if (!isScanning) {
+        document.getElementById("reader").classList.remove("hidden");
+        html5QrCode = new Html5Qrcode("reader");
+        html5QrCode.start(
+          { facingMode: "environment" },
+          { fps: 12, qrbox: { width: 250, height: 150 } },
+          onScanSuccess
+        ).then(() => {
+          isScanning = true;
+          isPaused = false;
+          const btn = document.getElementById("toggleCamBtn");
+          btn.innerText = "⏹ 關閉鏡頭";
+          btn.className = "btn btn-secondary";
+        }).catch(err => {
+          document.getElementById("reader").classList.add("hidden");
+          alert("無法開啟相機，請確認網址列相機權限已允許。\n錯誤：" + err);
+        });
+      } else {
+        html5QrCode.stop().then(() => {
+          isScanning = false;
+          document.getElementById("reader").classList.add("hidden");
+          const btn = document.getElementById("toggleCamBtn");
+          btn.innerText = "📷 開啟鏡頭連續掃描";
+          btn.className = "btn";
+        });
+      }
+    }
+
+    function onScanSuccess(decodedText) {
+      if (isPaused) return;
+      isPaused = true;
+      lookupCodeLocal(decodedText);
+    }
+
+    function manualLookup() {
+      const code = document.getElementById("manualCode").value.trim();
+      if (!code) return;
+      lookupCodeLocal(code);
+    }
+
+    function lookupCodeLocal(barcode) {
+      const area = document.getElementById("areaSelect").value;
+      if (!area) {
+        alert("※ 請先選擇目前盤點區域！");
+        isPaused = false;
+        return;
+      }
+
+      const target = cleanStr(barcode);
+      if (!target) { isPaused = false; return; }
+
+      let foundItem = uncountedMap.get(target);
+
+      if (!foundItem && target.length >= 4) {
+        const matches = [];
+        for (let [key, item] of uncountedMap.entries()) {
+          if (key.endsWith(target)) matches.push(item);
+        }
+        if (matches.length === 1) {
+          foundItem = matches[0];
+        } else if (matches.length > 1) {
+          playBeep(false);
+          showStatus(`⚠️ 找到 ${matches.length} 筆末碼為「${barcode}」的財產，請輸入更完整編號！`, "st-warn");
+          setTimeout(() => { isPaused = false; }, 1200);
+          return;
+        }
+      }
+
+      if (foundItem) {
+        playBeep(true);
+        hideStatus();
+        pendingItem = foundItem;
+        document.getElementById("itemInfo").innerHTML = `
+          <strong>財產編號：</strong>${foundItem.barcode}<br>
+          <strong>財產名稱：</strong>${foundItem.name} ${foundItem.alias ? '(' + foundItem.alias + ')' : ''}<br>
+          <strong>保管人：</strong>${foundItem.keeper} ｜ <strong>原地點：</strong>${foundItem.origLocation}
+        `;
+        document.getElementById("noteInput").value = "";
+        document.getElementById("confirmBox").classList.remove("hidden");
+        document.getElementById("manualBox").classList.add("hidden");
+        return;
+      }
+
+      let doneItem = countedMap.get(target);
+      if (!doneItem && target.length >= 4) {
+        for (let [key, item] of countedMap.entries()) {
+          if (key.endsWith(target)) { doneItem = item; break; }
+        }
+      }
+
+      if (doneItem) {
+        playBeep(false);
+        showStatus(`※ 此條碼已盤點過！\n財產：${doneItem.name}\n區域：${doneItem.area} ｜ 備註：${doneItem.note || "無"}`, "st-warn");
+        setTimeout(() => { isPaused = false; }, 1200);
+        return;
+      }
+
+      playBeep(false);
+      showStatus(`❌ 清冊中找不到條碼：「${barcode}」`, "st-error");
+      setTimeout(() => { isPaused = false; }, 1200);
+    }
+
+    function addTag(text) {
+      const input = document.getElementById("noteInput");
+      input.value = input.value ? input.value + "、" + text : text;
+    }
+
+    function cancelConfirm() {
+      document.getElementById("confirmBox").classList.add("hidden");
+      document.getElementById("manualBox").classList.remove("hidden");
+      pendingItem = null;
+      isPaused = false;
+    }
+
+    function submitConfirm() {
+      if (!pendingItem) return;
+      const area = document.getElementById("areaSelect").value;
+      const note = document.getElementById("noteInput").value.trim();
+      const itemToSave = pendingItem;
+
+      uncountedMap.delete(itemToSave.cleanCode);
+      countedMap.set(itemToSave.cleanCode, {
+        cleanCode: itemToSave.cleanCode,
+        barcode: itemToSave.barcode,
+        name: itemToSave.name,
+        area: area,
+        note: note
+      });
+
+      updateStatsUI();
+      document.getElementById("confirmBox").classList.add("hidden");
+      document.getElementById("manualBox").classList.remove("hidden");
+      document.getElementById("manualCode").value = "";
+      showStatus(`✅ 已盤點：${itemToSave.name} (${area})`, "st-success");
+      
+      pendingItem = null;
+      isPaused = false;
+
+      pendingSyncCount++;
+      updateSyncBadge();
+      callGasApi({
+        action: "confirmScan",
+        area: area,
+        barcode: itemToSave.barcode,
+        note: note
+      }).then(() => {
+        pendingSyncCount--;
+        updateSyncBadge();
+      }).catch(err => {
+        pendingSyncCount--;
+        updateSyncBadge();
+        alert("⚠️ 雲端寫入失敗（" + itemToSave.barcode + "）：" + err.message);
+      });
+    }
+
+    async function promptUndo() {
+      const code = prompt("請輸入要還原的財產編號：");
+      if (!code || !code.trim()) return;
+      showStatus("⏳ 還原中...", "st-info");
+      try {
+        const res = await callGasApi({ action: "undoBarcode", barcode: code.trim() });
+        showStatus(res.message, res.status === "success" ? "st-success" : "st-error");
+        refreshData(false);
+      } catch (err) {
+        showStatus("❌ 還原失敗：" + err.message, "st-error");
+      }
+    }
+
+    function renderAreaEditor() {
+      const container = document.getElementById("areaListContainer");
+      container.innerHTML = "";
+      currentAreas.forEach(area => addAreaInput(area));
+    }
+
+    function addAreaInput(val = "") {
+      const container = document.getElementById("areaListContainer");
+      const div = document.createElement("div");
+      div.className = "area-row";
+      div.innerHTML = `
+        <input type="text" class="area-item-input" value="${val}" placeholder="輸入區域名稱...">
+        <button type="button" class="btn area-del" onclick="this.parentElement.remove()">刪除</button>
+      `;
+      container.appendChild(div);
+    }
+
+    async function saveAreaList() {
+      const inputs = document.querySelectorAll(".area-item-input");
+      const newAreas = Array.from(inputs).map(i => i.value.trim()).filter(v => v !== "");
+      const btn = document.getElementById("saveAreaBtn");
+      btn.disabled = true;
+      btn.innerText = "儲存中...";
+
+      try {
+        const res = await callGasApi({ action: "saveAreas", areaList: newAreas });
+        showStatus(res.message, "st-success");
+        refreshData(false);
+      } catch (err) {
+        showStatus("❌ 儲存失敗：" + err.message, "st-error");
+      } finally {
+        btn.disabled = false;
+        btn.innerText = "💾 儲存並同步區域";
+      }
+    }
+
+    function handleUpload() {
+      const fileInput = document.getElementById("excelFile");
+      if (!fileInput.files.length) {
+        alert("請先選擇要上傳的 .xlsx 檔案！");
+        return;
+      }
+      if (!confirm("確定要匯入新清冊嗎？這將會清空目前的「已盤點」紀錄！")) return;
+
+      const file = fileInput.files[0];
+      const reader = new FileReader();
+      const btn = document.getElementById("uploadBtn");
+      btn.disabled = true;
+      btn.innerText = "⏳ 上傳與轉換中，請稍候...";
+      showStatus("⏳ 正在解析 Excel 檔案並建立清冊...", "st-info");
+
+      reader.onload = async function(e) {
+        const base64Data = e.target.result.split(",")[1];
+        try {
+          const res = await callGasApi({ action: "uploadExcelFile", base64Data: base64Data, fileName: file.name });
+          fileInput.value = "";
+          showStatus(res.message, res.status === "success" ? "st-success" : "st-error");
+          refreshData(false);
+        } catch (err) {
+          showStatus("❌ 上傳失敗：" + err.message, "st-error");
+        } finally {
+          btn.disabled = false;
+          btn.innerText = "⬆️ 上傳並匯入系統";
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+  </script>
+</body>
+</html>
