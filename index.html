@@ -5,37 +5,55 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>財產條碼行動盤點系統</title>
   <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <!-- 引入 SheetJS，直接在瀏覽器瞬間產生標準 .xlsx 檔案 -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <style>
     * { box-sizing: border-box; }
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f0f2f5; margin: 0; padding: 12px; color: #202124; }
     .header { background: #1a73e8; color: white; padding: 14px 16px; border-radius: 12px; margin-bottom: 12px; }
     .header h2 { margin: 0 0 6px 0; font-size: 18px; }
     .stats { font-size: 13px; opacity: 0.95; display: flex; justify-content: space-between; }
-    .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
-    .tab-btn { flex: 1; padding: 10px 4px; border: none; border-radius: 8px; background: #e4e6eb; color: #4b4f56; font-weight: bold; font-size: 14px; cursor: pointer; }
+    
+    .tabs { display: flex; gap: 4px; margin-bottom: 12px; }
+    .tab-btn { flex: 1; padding: 10px 2px; border: none; border-radius: 8px; background: #e4e6eb; color: #4b4f56; font-weight: bold; font-size: 13px; cursor: pointer; }
     .tab-btn.active { background: #1a73e8; color: white; }
+    
     .card { background: white; border-radius: 12px; padding: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); margin-bottom: 12px; }
     .hidden { display: none !important; }
     label { font-weight: bold; display: block; margin-bottom: 6px; font-size: 14px; color: #3c4043; }
     select, input[type="text"] { width: 100%; padding: 11px; font-size: 16px; border-radius: 8px; border: 1px solid #dadce0; margin-bottom: 12px; }
-    .btn { width: 100%; padding: 12px; font-size: 16px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; background: #1a73e8; color: white; margin-bottom: 8px; text-align: center; display: block; }
+    
+    .btn { width: 100%; padding: 12px; font-size: 15px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; background: #1a73e8; color: white; margin-bottom: 8px; text-align: center; display: block; }
     .btn:disabled { background: #9aa0a6; cursor: not-allowed; }
     .btn-secondary { background: #5f6368; }
     .btn-success { background: #1e8e3e; }
     .btn-outline { background: white; color: #1a73e8; border: 1px solid #1a73e8; }
+    
     #reader { width: 100%; border-radius: 8px; overflow: hidden; margin-bottom: 12px; background: #000; }
     #status { padding: 12px; border-radius: 8px; font-weight: bold; font-size: 14px; margin-bottom: 12px; white-space: pre-line; }
     .st-success { background: #e6f4ea; color: #137333; }
     .st-warn { background: #fef7e0; color: #b06000; }
     .st-error { background: #fce8e6; color: #c5221f; }
     .st-info { background: #e8f0fe; color: #1967d2; }
+    
     .item-detail { background: #f8f9fa; border-left: 4px solid #1a73e8; padding: 12px; border-radius: 6px; margin-bottom: 12px; font-size: 14px; line-height: 1.6; }
     .quick-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
     .tag { background: #e8f0fe; color: #1967d2; border: none; padding: 6px 10px; border-radius: 16px; font-size: 13px; cursor: pointer; }
+    
     .area-row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
     .area-row input { margin-bottom: 0; flex: 1; padding: 8px 10px; }
     .area-del { width: auto; padding: 8px 12px; margin-bottom: 0; background: #fce8e6; color: #c5221f; }
     #syncBadge { font-size: 12px; color: #5f6368; text-align: right; margin-top: 4px; }
+
+    /* 清單與匯出樣式 */
+    .sub-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .sub-btn { flex: 1; padding: 10px; border: 1px solid #dadce0; border-radius: 8px; background: #f8f9fa; font-weight: bold; font-size: 14px; color: #5f6368; cursor: pointer; }
+    .sub-btn.active { background: #e8f0fe; color: #1a73e8; border-color: #1a73e8; }
+    .list-item { border: 1px solid #e0e0e0; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; background: #fff; font-size: 13px; line-height: 1.5; }
+    .list-item-header { display: flex; justify-content: space-between; font-weight: bold; color: #1a73e8; margin-bottom: 4px; }
+    .badge-area { background: #e6f4ea; color: #137333; padding: 2px 8px; border-radius: 12px; font-size: 12px; }
+    .badge-uncounted { background: #fce8e6; color: #c5221f; padding: 2px 8px; border-radius: 12px; font-size: 12px; }
+    .badge-note { background: #fef7e0; color: #b06000; padding: 2px 6px; border-radius: 4px; font-size: 12px; display: inline-block; margin-top: 4px; }
   </style>
 </head>
 <body>
@@ -50,8 +68,9 @@
 
   <div class="tabs">
     <button class="tab-btn active" onclick="switchTab('scan', this)">📷 掃描盤點</button>
-    <button class="tab-btn" onclick="switchTab('areas', this)">📍 區域管理</button>
-    <button class="tab-btn" onclick="switchTab('upload', this)">📂 匯入公版</button>
+    <button class="tab-btn" onclick="switchTab('list', this)">📊 清單/匯出</button>
+    <button class="tab-btn" onclick="switchTab('areas', this)">📍 區域</button>
+    <button class="tab-btn" onclick="switchTab('upload', this)">📂 匯入</button>
   </div>
 
   <div id="status" class="hidden"></div>
@@ -95,7 +114,27 @@
     </div>
   </div>
 
-  <!-- 分頁 2：區域管理 -->
+  <!-- 分頁 2：查看未盤點/已盤點 & 匯出 Excel -->
+  <div id="tab-list" class="hidden">
+    <div class="card">
+      <button class="btn btn-success" id="exportBtn" onclick="exportExcelLocal()">📥 一鍵匯出完整公版 Excel (.xlsx)</button>
+      <p style="font-size:12px; color:#5f6368; margin: 0 0 12px 0; text-align:center;">
+        內含「保管人清冊（未盤點）」與「已盤點」完整報表（直接於本地端極速產生）
+      </p>
+
+      <div class="sub-tabs">
+        <button class="sub-btn active" id="btnShowUncounted" onclick="switchListType('uncounted')">❌ 未盤點 (<span id="cntUncounted">0</span>)</button>
+        <button class="sub-btn" id="btnShowCounted" onclick="switchListType('counted')">✅ 已盤點 (<span id="cntCounted">0</span>)</button>
+      </div>
+
+      <input type="text" id="listSearchInput" placeholder="🔍 搜尋財產名稱、編號、保管人、地點或備註..." oninput="renderInventoryList(true)">
+      <div id="listCountInfo" style="font-size:12px; color:#5f6368; margin-bottom:8px;"></div>
+      <div id="inventoryListContainer"></div>
+      <button id="loadMoreBtn" class="btn btn-outline hidden" onclick="loadMoreItems()">⬇️ 載入更多...</button>
+    </div>
+  </div>
+
+  <!-- 分頁 3：區域管理 -->
   <div id="tab-areas" class="hidden">
     <div class="card">
       <label>編輯盤點區域清單：</label>
@@ -105,7 +144,7 @@
     </div>
   </div>
 
-  <!-- 分頁 3：匯入公版 -->
+  <!-- 分頁 4：匯入公版 -->
   <div id="tab-upload" class="hidden">
     <div class="card">
       <label>上傳當年公版清冊（.xlsx）：</label>
@@ -119,7 +158,7 @@
 
   <script>
     // 👇👇👇 請把下面這串引號內的文字，換成你的 Google Apps Script 網頁應用程式網址 (/exec) 👇👇👇
-    const GAS_API_URL = "https://script.google.com/macros/s/AKfycbwNSMuWNZ9WhXii7FU8PH26FSy-d47w8QaZ-JgsFog12tlbrmGyztYNV6NF13xJAs1PtQ/exec";
+    const GAS_API_URL = "https://script.google.com/macros/s/AKfycbwiFMLRr81NxPpABU4drzvSeuO-KQC9MLb4MnXAzsHM_kPjH1B6xA1vvBuNqE-PzGdhTg/exec";
 
     let html5QrCode = null;
     let isScanning = false;
@@ -130,7 +169,9 @@
     let pendingItem = null;
     let pendingSyncCount = 0;
 
-    // 呼叫 GAS 後端 API 的共用函式
+    let currentListType = 'uncounted';
+    let displayLimit = 50;
+
     async function callGasApi(payload) {
       const response = await fetch(GAS_API_URL, {
         method: "POST",
@@ -149,10 +190,13 @@
     function switchTab(tabName, btn) {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      ['scan', 'areas', 'upload'].forEach(t => {
+      ['scan', 'list', 'areas', 'upload'].forEach(t => {
         document.getElementById('tab-' + t).classList.toggle('hidden', t !== tabName);
       });
       hideStatus();
+      if (tabName === 'list') {
+        renderInventoryList(true);
+      }
     }
 
     function showStatus(msg, type) {
@@ -191,6 +235,9 @@
         renderAreaSelect();
         renderAreaEditor();
         updateStatsUI();
+        if (!document.getElementById('tab-list').classList.contains('hidden')) {
+          renderInventoryList(false);
+        }
         if (showToast) showStatus("✅ 已與雲端同步最新進度！", "st-success");
       } catch (err) {
         showStatus("❌ 連線失敗，請檢查 GAS_API_URL 是否設定正確：" + err.message, "st-error");
@@ -201,6 +248,8 @@
       const u = uncountedMap.size;
       const c = countedMap.size;
       document.getElementById("statText").innerText = `已盤點：${c} / 總數：${u + c}（剩餘 ${u}）`;
+      document.getElementById("cntUncounted").innerText = u;
+      document.getElementById("cntCounted").innerText = c;
     }
 
     function updateSyncBadge() {
@@ -221,7 +270,7 @@
       if (currentAreas.includes(prevVal)) sel.value = prevVal;
     }
 
-    // === 獨立網頁模式：100% 支援即時連續鏡頭掃描！ ===
+    // === 鏡頭掃描與查詢 ===
     function toggleCamera() {
       const area = document.getElementById("areaSelect").value;
       if (!area && !isScanning) {
@@ -349,12 +398,17 @@
       const note = document.getElementById("noteInput").value.trim();
       const itemToSave = pendingItem;
 
+      const nowStr = new Date().toLocaleString('zh-TW', { hour12: false });
       uncountedMap.delete(itemToSave.cleanCode);
       countedMap.set(itemToSave.cleanCode, {
         cleanCode: itemToSave.cleanCode,
         barcode: itemToSave.barcode,
         name: itemToSave.name,
+        alias: itemToSave.alias,
+        keeper: itemToSave.keeper,
+        origLocation: itemToSave.origLocation,
         area: area,
+        time: nowStr,
         note: note
       });
 
@@ -374,7 +428,11 @@
         area: area,
         barcode: itemToSave.barcode,
         note: note
-      }).then(() => {
+      }).then(res => {
+        if (res && res.time) {
+          const item = countedMap.get(itemToSave.cleanCode);
+          if (item) item.time = res.time;
+        }
         pendingSyncCount--;
         updateSyncBadge();
       }).catch(err => {
@@ -397,6 +455,135 @@
       }
     }
 
+    // === 清單檢視 ===
+    function switchListType(type) {
+      currentListType = type;
+      document.getElementById("btnShowUncounted").classList.toggle("active", type === 'uncounted');
+      document.getElementById("btnShowCounted").classList.toggle("active", type === 'counted');
+      renderInventoryList(true);
+    }
+
+    function loadMoreItems() {
+      displayLimit += 50;
+      renderInventoryList(false);
+    }
+
+    function renderInventoryList(resetLimit) {
+      if (resetLimit) displayLimit = 50;
+      const keyword = document.getElementById("listSearchInput").value.trim().toLowerCase();
+      const sourceArray = currentListType === 'uncounted'
+        ? Array.from(uncountedMap.values())
+        : Array.from(countedMap.values()).reverse();
+
+      const filtered = keyword
+        ? sourceArray.filter(item =>
+            (item.barcode && item.barcode.toLowerCase().includes(keyword)) ||
+            (item.name && item.name.toLowerCase().includes(keyword)) ||
+            (item.alias && item.alias.toLowerCase().includes(keyword)) ||
+            (item.keeper && item.keeper.toLowerCase().includes(keyword)) ||
+            (item.origLocation && item.origLocation.toLowerCase().includes(keyword)) ||
+            (item.area && item.area.toLowerCase().includes(keyword)) ||
+            (item.note && item.note.toLowerCase().includes(keyword))
+          )
+        : sourceArray;
+
+      const container = document.getElementById("inventoryListContainer");
+      const countInfo = document.getElementById("listCountInfo");
+      const loadMoreBtn = document.getElementById("loadMoreBtn");
+
+      if (filtered.length === 0) {
+        countInfo.innerText = "共 0 筆符合資料";
+        container.innerHTML = '<div style="text-align:center; padding:20px; color:#80868b;">目前沒有符合條件的資料</div>';
+        loadMoreBtn.classList.add("hidden");
+        return;
+      }
+
+      const slice = filtered.slice(0, displayLimit);
+      countInfo.innerText = `顯示 ${slice.length} / 共 ${filtered.length} 筆`;
+
+      container.innerHTML = slice.map(item => {
+        if (currentListType === 'uncounted') {
+          return `
+            <div class="list-item">
+              <div class="list-item-header">
+                <span>${item.barcode}</span>
+                <span class="badge-uncounted">未盤點</span>
+              </div>
+              <div><strong>${item.name}</strong> ${item.alias ? '(' + item.alias + ')' : ''}</div>
+              <div style="color:#5f6368;">保管人：${item.keeper || '無'} ｜ 原地點：${item.origLocation || '無'}</div>
+            </div>
+          `;
+        } else {
+          return `
+            <div class="list-item">
+              <div class="list-item-header">
+                <span>${item.barcode}</span>
+                <span class="badge-area">📍 ${item.area || '未標記'}</span>
+              </div>
+              <div><strong>${item.name}</strong> ${item.alias ? '(' + item.alias + ')' : ''}</div>
+              <div style="color:#5f6368;">保管人：${item.keeper || '無'} ｜ 時間：${item.time || ''}</div>
+              ${item.note ? `<div class="badge-note">📝 備註：${item.note}</div>` : ''}
+            </div>
+          `;
+        }
+      }).join("");
+
+      loadMoreBtn.classList.toggle("hidden", filtered.length <= displayLimit);
+    }
+
+    // ⚡ 前端本地直接產生雙分頁 Excel (.xlsx)，0 秒完成、100% 不會亂碼！
+    function exportExcelLocal() {
+      if (pendingSyncCount > 0) {
+        alert("尚有資料正在同步寫入雲端，請等幾秒同步完成後再匯出！");
+        return;
+      }
+
+      try {
+        const wb = XLSX.utils.book_new();
+
+        // 1. 建立「已盤點」工作表
+        const countedRows = Array.from(countedMap.values()).map(item => ({
+          "勾": "√",
+          "財產編號": item.barcode,
+          "財產名稱": item.name,
+          "財產別名": item.alias || "",
+          "保管人姓名": item.keeper || "",
+          "盤點區域": item.area || "",
+          "盤點時間": item.time || "",
+          "備註細節": item.note || ""
+        }));
+        const wsCounted = XLSX.utils.json_to_sheet(
+          countedRows.length > 0 ? countedRows : [{ "訊息": "目前尚無已盤點資料" }]
+        );
+        XLSX.utils.book_append_sheet(wb, wsCounted, "已盤點");
+
+        // 2. 建立「保管人清冊(未盤點)」工作表
+        const uncountedRows = Array.from(uncountedMap.values()).map(item => ({
+          "勾": "",
+          "財產編號": item.barcode,
+          "財產名稱": item.name,
+          "財產別名": item.alias || "",
+          "保管人姓名": item.keeper || "",
+          "原存放地點": item.origLocation || ""
+        }));
+        const wsUncounted = XLSX.utils.json_to_sheet(
+          uncountedRows.length > 0 ? uncountedRows : [{ "訊息": "全數盤點完畢！" }]
+        );
+        XLSX.utils.book_append_sheet(wb, wsUncounted, "未盤點清冊");
+
+        // 產生檔名並直接下載
+        const now = new Date();
+        const pad = n => String(n).padStart(2, '0');
+        const fileName = `財產盤點結果_${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.xlsx`;
+        
+        XLSX.writeFile(wb, fileName);
+        showStatus(`✅ 已成功匯出 Excel：${fileName}\n（若需完整 31 欄原始會計欄位，亦可直接從 Google 試算表下載）`, "st-success");
+      } catch (err) {
+        showStatus("❌ 匯出失敗：" + err.message, "st-error");
+      }
+    }
+
+    // === 區域管理 ===
     function renderAreaEditor() {
       const container = document.getElementById("areaListContainer");
       container.innerHTML = "";
@@ -433,6 +620,7 @@
       }
     }
 
+    // === 檔案上傳 ===
     function handleUpload() {
       const fileInput = document.getElementById("excelFile");
       if (!fileInput.files.length) {
