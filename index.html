@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>財產條碼行動盤點系統</title>
   <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
-  <!-- 引入 SheetJS，直接在瀏覽器瞬間產生標準 .xlsx 檔案 -->
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <style>
     * { box-sizing: border-box; }
@@ -23,13 +22,21 @@
     label { font-weight: bold; display: block; margin-bottom: 6px; font-size: 14px; color: #3c4043; }
     select, input[type="text"] { width: 100%; padding: 11px; font-size: 16px; border-radius: 8px; border: 1px solid #dadce0; margin-bottom: 12px; }
     
+    /* USB 掃描槍專用強調輸入框 */
+    .scanner-input { border: 2px solid #1a73e8 !important; background: #f8fbff; font-size: 18px !important; font-weight: bold; letter-spacing: 0.5px; }
+    .scanner-input:focus { outline: none; box-shadow: 0 0 0 3px rgba(26,115,232,0.25); background: #fff; }
+    
+    .mode-switch { display: flex; align-items: center; justify-content: space-between; background: #f1f3f4; padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; font-size: 14px; }
+    .mode-switch input[type="checkbox"] { width: 18px; height: 18px; margin: 0; cursor: pointer; }
+
     .btn { width: 100%; padding: 12px; font-size: 15px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; background: #1a73e8; color: white; margin-bottom: 8px; text-align: center; display: block; }
     .btn:disabled { background: #9aa0a6; cursor: not-allowed; }
     .btn-secondary { background: #5f6368; }
     .btn-success { background: #1e8e3e; }
+    .btn-warning { background: #f9ab00; color: #202124; }
     .btn-outline { background: white; color: #1a73e8; border: 1px solid #1a73e8; }
     
-    #reader { width: 100%; border-radius: 8px; overflow: hidden; margin-bottom: 12px; background: #000; }
+    #reader { width: 100%; border-radius: 8px; overflow: hidden; margin-bottom: 10px; background: #000; }
     #status { padding: 12px; border-radius: 8px; font-weight: bold; font-size: 14px; margin-bottom: 12px; white-space: pre-line; }
     .st-success { background: #e6f4ea; color: #137333; }
     .st-warn { background: #fef7e0; color: #b06000; }
@@ -45,15 +52,17 @@
     .area-del { width: auto; padding: 8px 12px; margin-bottom: 0; background: #fce8e6; color: #c5221f; }
     #syncBadge { font-size: 12px; color: #5f6368; text-align: right; margin-top: 4px; }
 
-    /* 清單與匯出樣式 */
+    /* 清單與還原按鈕樣式 */
     .sub-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
     .sub-btn { flex: 1; padding: 10px; border: 1px solid #dadce0; border-radius: 8px; background: #f8f9fa; font-weight: bold; font-size: 14px; color: #5f6368; cursor: pointer; }
     .sub-btn.active { background: #e8f0fe; color: #1a73e8; border-color: #1a73e8; }
     .list-item { border: 1px solid #e0e0e0; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; background: #fff; font-size: 13px; line-height: 1.5; }
-    .list-item-header { display: flex; justify-content: space-between; font-weight: bold; color: #1a73e8; margin-bottom: 4px; }
+    .list-item-header { display: flex; justify-content: space-between; align-items: center; font-weight: bold; color: #1a73e8; margin-bottom: 4px; }
     .badge-area { background: #e6f4ea; color: #137333; padding: 2px 8px; border-radius: 12px; font-size: 12px; }
     .badge-uncounted { background: #fce8e6; color: #c5221f; padding: 2px 8px; border-radius: 12px; font-size: 12px; }
     .badge-note { background: #fef7e0; color: #b06000; padding: 2px 6px; border-radius: 4px; font-size: 12px; display: inline-block; margin-top: 4px; }
+    .btn-undo-mini { background: #fce8e6; color: #c5221f; border: 1px solid #f5c6cb; border-radius: 6px; padding: 4px 10px; font-size: 12px; font-weight: bold; cursor: pointer; margin-left: 6px; }
+    .btn-undo-mini:active { background: #f8d7da; }
   </style>
 </head>
 <body>
@@ -67,24 +76,32 @@
   </div>
 
   <div class="tabs">
-    <button class="tab-btn active" onclick="switchTab('scan', this)">📷 掃描盤點</button>
-    <button class="tab-btn" onclick="switchTab('list', this)">📊 清單/匯出</button>
+    <button class="tab-btn active" onclick="switchTab('scan', this)">🔫 掃描盤點</button>
+    <button class="tab-btn" onclick="switchTab('list', this)">📊 清單/還原</button>
     <button class="tab-btn" onclick="switchTab('areas', this)">📍 區域</button>
     <button class="tab-btn" onclick="switchTab('upload', this)">📂 匯入</button>
   </div>
 
   <div id="status" class="hidden"></div>
 
-  <!-- 分頁 1：掃描盤點 -->
+  <!-- 分頁 1：外接 USB 掃描器為主 + 輔助相機 -->
   <div id="tab-scan">
     <div class="card">
-      <label for="areaSelect">目前盤點區域：</label>
-      <select id="areaSelect"></select>
+      <label for="areaSelect">1. 選擇目前盤點區域：</label>
+      <select id="areaSelect" onchange="focusScannerInput()"></select>
 
-      <button id="toggleCamBtn" class="btn" onclick="toggleCamera()">📷 開啟鏡頭連續掃描</button>
-      <div id="reader" class="hidden"></div>
+      <label for="manualCode">2. USB 掃描槍輸入（自動保持選中）：</label>
+      <div style="display: flex; gap: 8px; margin-bottom: 10px;">
+        <input type="text" id="manualCode" class="scanner-input" placeholder="請直接刷條碼（或輸入末幾碼）..." style="margin-bottom:0;" autocomplete="off" onkeypress="if(event.key==='Enter') handleBarcodeInput()">
+        <button class="btn" onclick="handleBarcodeInput()" style="width: 28%; margin-bottom:0;">送出</button>
+      </div>
 
-      <!-- 掃描到物件後的確認區 -->
+      <div class="mode-switch">
+        <span>⚡ <strong>快速連掃模式</strong>（刷入直接寫入，不跳確認框）</span>
+        <input type="checkbox" id="fastModeCheck" checked onchange="focusScannerInput()">
+      </div>
+
+      <!-- 單筆確認與備註區（關閉快速連掃時出現） -->
       <div id="confirmBox" class="hidden">
         <div class="item-detail" id="itemInfo"></div>
         <label for="noteInput">備註細節（選填）：</label>
@@ -94,35 +111,32 @@
           <button type="button" class="tag" onclick="addTag('外借中')">+ 外借中</button>
           <button type="button" class="tag" onclick="addTag('位置變更')">+ 位置變更</button>
         </div>
-        <input type="text" id="noteInput" placeholder="輸入異常狀況或細節...">
+        <input type="text" id="noteInput" placeholder="輸入異常狀況或細節..." onkeypress="if(event.key==='Enter') submitConfirm()">
         <div style="display: flex; gap: 8px;">
           <button class="btn btn-success" id="confirmBtn" onclick="submitConfirm()">✅ 確認盤點寫入</button>
           <button class="btn btn-secondary" style="width: 35%;" onclick="cancelConfirm()">取消</button>
         </div>
       </div>
 
-      <!-- 手動輸入區 -->
-      <div id="manualBox" style="display: flex; gap: 8px; margin-top: 8px;">
-        <input type="text" id="manualCode" placeholder="輸入財產編號（支援末幾碼模糊找）..." style="margin-bottom:0;" onkeypress="if(event.key==='Enter') manualLookup()">
-        <button class="btn" onclick="manualLookup()" style="width: 32%; margin-bottom:0;">查詢</button>
-      </div>
       <div id="syncBadge"></div>
     </div>
 
-    <div class="card">
-      <button class="btn btn-outline" style="margin-bottom:0; color:#d93025; border-color:#d93025;" onclick="promptUndo()">↩️ 誤刷還原盤點</button>
+    <!-- 輔助相機區（折疊設計，不干擾 USB 掃描槍） -->
+    <div class="card" style="padding: 12px 16px;">
+      <div style="display: flex; gap: 8px;">
+        <button id="toggleCamBtn" class="btn btn-outline" onclick="toggleCamera()" style="margin-bottom: 0; flex: 1;">📷 開啟輔助相機掃描</button>
+        <button id="torchBtn" class="btn btn-warning hidden" onclick="toggleTorch()" style="margin-bottom: 0; width: 38%;">🔦 開閃光燈</button>
+      </div>
+      <div id="reader" class="hidden" style="margin-top: 12px; margin-bottom: 0;"></div>
     </div>
   </div>
 
-  <!-- 分頁 2：查看未盤點/已盤點 & 匯出 Excel -->
+  <!-- 分頁 2：查看未盤點/已盤點（含清單內一鍵還原） & 匯出 Excel -->
   <div id="tab-list" class="hidden">
     <div class="card">
-      <button class="btn btn-success" id="exportBtn" onclick="exportExcelLocal()">📥 一鍵匯出完整公版 Excel (.xlsx)</button>
-      <p style="font-size:12px; color:#5f6368; margin: 0 0 12px 0; text-align:center;">
-        內含「保管人清冊（未盤點）」與「已盤點」完整報表（直接於本地端極速產生）
-      </p>
+      <button class="btn btn-success" id="exportBtn" onclick="exportExcelLocal()">📥 一鍵匯出 Excel 報表 (.xlsx)</button>
 
-      <div class="sub-tabs">
+      <div class="sub-tabs" style="margin-top: 12px;">
         <button class="sub-btn active" id="btnShowUncounted" onclick="switchListType('uncounted')">❌ 未盤點 (<span id="cntUncounted">0</span>)</button>
         <button class="sub-btn" id="btnShowCounted" onclick="switchListType('counted')">✅ 已盤點 (<span id="cntCounted">0</span>)</button>
       </div>
@@ -163,6 +177,7 @@
     let html5QrCode = null;
     let isScanning = false;
     let isPaused = false;
+    let isTorchOn = false;
     let currentAreas = [];
     let uncountedMap = new Map();
     let countedMap = new Map();
@@ -181,7 +196,34 @@
       return await response.json();
     }
 
-    window.onload = () => refreshData(false);
+    window.onload = () => {
+      refreshData(false);
+      setupAutoFocus();
+    };
+
+    // === 保持 USB 掃描槍輸入格永遠選中（不影響其他操作） ===
+    function focusScannerInput() {
+      const scanTab = document.getElementById("tab-scan");
+      const confirmBox = document.getElementById("confirmBox");
+      const input = document.getElementById("manualCode");
+      // 只有在「掃描盤點分頁」且「沒有開啟單筆備註框」時才自動聚焦
+      if (!scanTab.classList.contains("hidden") && confirmBox.classList.contains("hidden")) {
+        input.focus();
+      }
+    }
+
+    function setupAutoFocus() {
+      const input = document.getElementById("manualCode");
+      // 當輸入框失去焦點時，若沒有點到其他輸入框或下拉選單，0.15秒後自動抓回焦點
+      input.addEventListener("blur", () => {
+        setTimeout(() => {
+          const activeTag = document.activeElement ? document.activeElement.tagName : "";
+          if (activeTag !== "INPUT" && activeTag !== "SELECT" && activeTag !== "TEXTAREA") {
+            focusScannerInput();
+          }
+        }, 150);
+      });
+    }
 
     function cleanStr(str) {
       return String(str || "").replace(/[\s\u3000\u00A0]/g, "");
@@ -196,6 +238,8 @@
       hideStatus();
       if (tabName === 'list') {
         renderInventoryList(true);
+      } else if (tabName === 'scan') {
+        focusScannerInput();
       }
     }
 
@@ -239,6 +283,7 @@
           renderInventoryList(false);
         }
         if (showToast) showStatus("✅ 已與雲端同步最新進度！", "st-success");
+        focusScannerInput();
       } catch (err) {
         showStatus("❌ 連線失敗，請檢查 GAS_API_URL 是否設定正確：" + err.message, "st-error");
       }
@@ -270,7 +315,7 @@
       if (currentAreas.includes(prevVal)) sel.value = prevVal;
     }
 
-    // === 鏡頭掃描與查詢 ===
+    // === 輔助相機 + 閃光燈控制 ===
     function toggleCamera() {
       const area = document.getElementById("areaSelect").value;
       if (!area && !isScanning) {
@@ -288,21 +333,52 @@
         ).then(() => {
           isScanning = true;
           isPaused = false;
+          isTorchOn = false;
           const btn = document.getElementById("toggleCamBtn");
-          btn.innerText = "⏹ 關閉鏡頭";
+          btn.innerText = "⏹ 關閉相機";
           btn.className = "btn btn-secondary";
+
+          // 檢查裝置是否支援閃光燈
+          try {
+            const caps = html5QrCode.getRunningTrackCameraCapabilities();
+            if (caps && caps.torchFeature && caps.torchFeature().isSupported()) {
+              const tBtn = document.getElementById("torchBtn");
+              tBtn.classList.remove("hidden");
+              tBtn.innerText = "🔦 開閃光燈";
+            }
+          } catch (e) {}
         }).catch(err => {
           document.getElementById("reader").classList.add("hidden");
           alert("無法開啟相機，請確認網址列相機權限已允許。\n錯誤：" + err);
         });
       } else {
-        html5QrCode.stop().then(() => {
-          isScanning = false;
-          document.getElementById("reader").classList.add("hidden");
-          const btn = document.getElementById("toggleCamBtn");
-          btn.innerText = "📷 開啟鏡頭連續掃描";
-          btn.className = "btn";
-        });
+        stopCamera();
+      }
+    }
+
+    function stopCamera() {
+      if (!html5QrCode || !isScanning) return;
+      html5QrCode.stop().then(() => {
+        isScanning = false;
+        isTorchOn = false;
+        document.getElementById("reader").classList.add("hidden");
+        document.getElementById("torchBtn").classList.add("hidden");
+        const btn = document.getElementById("toggleCamBtn");
+        btn.innerText = "📷 開啟輔助相機掃描";
+        btn.className = "btn btn-outline";
+        focusScannerInput();
+      });
+    }
+
+    function toggleTorch() {
+      if (!html5QrCode || !isScanning) return;
+      try {
+        const torch = html5QrCode.getRunningTrackCameraCapabilities().torchFeature();
+        isTorchOn = !isTorchOn;
+        torch.apply(isTorchOn);
+        document.getElementById("torchBtn").innerText = isTorchOn ? "💡 關閃光燈" : "🔦 開閃光燈";
+      } catch (e) {
+        alert("此裝置不支援網頁控制閃光燈");
       }
     }
 
@@ -312,25 +388,33 @@
       lookupCodeLocal(decodedText);
     }
 
-    function manualLookup() {
-      const code = document.getElementById("manualCode").value.trim();
-      if (!code) return;
+    // === 處理 USB 掃描槍或手動輸入 ===
+    function handleBarcodeInput() {
+      const input = document.getElementById("manualCode");
+      const code = input.value.trim();
+      input.value = ""; // 立刻清空準備接下一筆
+      if (!code) {
+        focusScannerInput();
+        return;
+      }
       lookupCodeLocal(code);
     }
 
     function lookupCodeLocal(barcode) {
       const area = document.getElementById("areaSelect").value;
       if (!area) {
+        playBeep(false);
         alert("※ 請先選擇目前盤點區域！");
         isPaused = false;
         return;
       }
 
       const target = cleanStr(barcode);
-      if (!target) { isPaused = false; return; }
+      if (!target) { isPaused = false; focusScannerInput(); return; }
 
       let foundItem = uncountedMap.get(target);
 
+      // 支援末幾碼模糊比對
       if (!foundItem && target.length >= 4) {
         const matches = [];
         for (let [key, item] of uncountedMap.entries()) {
@@ -340,27 +424,38 @@
           foundItem = matches[0];
         } else if (matches.length > 1) {
           playBeep(false);
-          showStatus(`⚠️ 找到 ${matches.length} 筆末碼為「${barcode}」的財產，請輸入更完整編號！`, "st-warn");
-          setTimeout(() => { isPaused = false; }, 1200);
+          showStatus(`⚠️ 找到 ${matches.length} 筆末碼為「${barcode}」的財產，請刷完整條碼！`, "st-warn");
+          setTimeout(() => { isPaused = false; focusScannerInput(); }, 1000);
           return;
         }
       }
 
       if (foundItem) {
         playBeep(true);
-        hideStatus();
-        pendingItem = foundItem;
-        document.getElementById("itemInfo").innerHTML = `
-          <strong>財產編號：</strong>${foundItem.barcode}<br>
-          <strong>財產名稱：</strong>${foundItem.name} ${foundItem.alias ? '(' + foundItem.alias + ')' : ''}<br>
-          <strong>保管人：</strong>${foundItem.keeper} ｜ <strong>原地點：</strong>${foundItem.origLocation}
-        `;
-        document.getElementById("noteInput").value = "";
-        document.getElementById("confirmBox").classList.remove("hidden");
-        document.getElementById("manualBox").classList.add("hidden");
+        const isFastMode = document.getElementById("fastModeCheck").checked;
+        
+        if (isFastMode) {
+          // ⚡ 快速連掃模式：直接寫入，不跳確認框，游標維持在掃描格！
+          writeItemDirectly(foundItem, area, "");
+          setTimeout(() => { isPaused = false; }, 1000);
+        } else {
+          // 📝 詳細備註模式：跳出備註框
+          hideStatus();
+          pendingItem = foundItem;
+          document.getElementById("itemInfo").innerHTML = `
+            <strong>財產編號：</strong>${foundItem.barcode}<br>
+            <strong>財產名稱：</strong>${foundItem.name} ${foundItem.alias ? '(' + foundItem.alias + ')' : ''}<br>
+            <strong>保管人：</strong>${foundItem.keeper} ｜ <strong>原地點：</strong>${foundItem.origLocation}
+          `;
+          const noteInput = document.getElementById("noteInput");
+          noteInput.value = "";
+          document.getElementById("confirmBox").classList.remove("hidden");
+          noteInput.focus();
+        }
         return;
       }
 
+      // 檢查是否重複掃描
       let doneItem = countedMap.get(target);
       if (!doneItem && target.length >= 4) {
         for (let [key, item] of countedMap.entries()) {
@@ -370,26 +465,28 @@
 
       if (doneItem) {
         playBeep(false);
-        showStatus(`※ 此條碼已盤點過！\n財產：${doneItem.name}\n區域：${doneItem.area} ｜ 備註：${doneItem.note || "無"}`, "st-warn");
-        setTimeout(() => { isPaused = false; }, 1200);
+        showStatus(`※ 重複掃描！此財產已盤點過：\n${doneItem.name}（區域：${doneItem.area}）`, "st-warn");
+        setTimeout(() => { isPaused = false; focusScannerInput(); }, 1000);
         return;
       }
 
+      // 找不到條碼
       playBeep(false);
       showStatus(`❌ 清冊中找不到條碼：「${barcode}」`, "st-error");
-      setTimeout(() => { isPaused = false; }, 1200);
+      setTimeout(() => { isPaused = false; focusScannerInput(); }, 1000);
     }
 
     function addTag(text) {
       const input = document.getElementById("noteInput");
       input.value = input.value ? input.value + "、" + text : text;
+      input.focus();
     }
 
     function cancelConfirm() {
       document.getElementById("confirmBox").classList.add("hidden");
-      document.getElementById("manualBox").classList.remove("hidden");
       pendingItem = null;
       isPaused = false;
+      focusScannerInput();
     }
 
     function submitConfirm() {
@@ -398,6 +495,15 @@
       const note = document.getElementById("noteInput").value.trim();
       const itemToSave = pendingItem;
 
+      document.getElementById("confirmBox").classList.add("hidden");
+      pendingItem = null;
+      isPaused = false;
+
+      writeItemDirectly(itemToSave, area, note);
+      focusScannerInput();
+    }
+
+    function writeItemDirectly(itemToSave, area, note) {
       const nowStr = new Date().toLocaleString('zh-TW', { hour12: false });
       uncountedMap.delete(itemToSave.cleanCode);
       countedMap.set(itemToSave.cleanCode, {
@@ -413,13 +519,8 @@
       });
 
       updateStatsUI();
-      document.getElementById("confirmBox").classList.add("hidden");
-      document.getElementById("manualBox").classList.remove("hidden");
-      document.getElementById("manualCode").value = "";
-      showStatus(`✅ 已盤點：${itemToSave.name} (${area})`, "st-success");
-      
-      pendingItem = null;
-      isPaused = false;
+      showStatus(`✅ 已盤點：${itemToSave.name}（${area}）${note ? '｜備註：' + note : ''}`, "st-success");
+      focusScannerInput();
 
       pendingSyncCount++;
       updateSyncBadge();
@@ -442,16 +543,42 @@
       });
     }
 
-    async function promptUndo() {
-      const code = prompt("請輸入要還原的財產編號：");
-      if (!code || !code.trim()) return;
-      showStatus("⏳ 還原中...", "st-info");
+    // === 清單內的「一鍵還原」功能 ===
+    async function undoFromList(barcode, name) {
+      if (!confirm(`確定要將「${name} (${barcode})」還原為未盤點狀態嗎？`)) return;
+      
+      const cleanCode = cleanStr(barcode);
+      const item = countedMap.get(cleanCode);
+      if (item) {
+        // 樂觀更新前端畫面（瞬間退回未盤點清單）
+        countedMap.delete(cleanCode);
+        uncountedMap.set(cleanCode, {
+          cleanCode: item.cleanCode,
+          barcode: item.barcode,
+          name: item.name,
+          alias: item.alias,
+          keeper: item.keeper,
+          origLocation: item.origLocation || ""
+        });
+        updateStatsUI();
+        renderInventoryList(false);
+        showStatus(`↩️ 已還原：${name} (${barcode})`, "st-success");
+      }
+
+      pendingSyncCount++;
+      updateSyncBadge();
       try {
-        const res = await callGasApi({ action: "undoBarcode", barcode: code.trim() });
-        showStatus(res.message, res.status === "success" ? "st-success" : "st-error");
-        refreshData(false);
+        const res = await callGasApi({ action: "undoBarcode", barcode: barcode });
+        if (res.status !== "success") {
+          showStatus("⚠️ 雲端還原異常：" + res.message, "st-warn");
+          refreshData(false);
+        }
       } catch (err) {
-        showStatus("❌ 還原失敗：" + err.message, "st-error");
+        alert("❌ 雲端還原失敗：" + err.message);
+        refreshData(false);
+      } finally {
+        pendingSyncCount--;
+        updateSyncBadge();
       }
     }
 
@@ -514,11 +641,16 @@
             </div>
           `;
         } else {
+          // 防止名稱中有單引號影響 onclick
+          const safeName = (item.name || "").replace(/'/g, "\\'");
           return `
             <div class="list-item">
               <div class="list-item-header">
                 <span>${item.barcode}</span>
-                <span class="badge-area">📍 ${item.area || '未標記'}</span>
+                <div>
+                  <span class="badge-area">📍 ${item.area || '未標記'}</span>
+                  <button type="button" class="btn-undo-mini" onclick="undoFromList('${item.barcode}', '${safeName}')">↩️ 還原</button>
+                </div>
               </div>
               <div><strong>${item.name}</strong> ${item.alias ? '(' + item.alias + ')' : ''}</div>
               <div style="color:#5f6368;">保管人：${item.keeper || '無'} ｜ 時間：${item.time || ''}</div>
@@ -531,7 +663,7 @@
       loadMoreBtn.classList.toggle("hidden", filtered.length <= displayLimit);
     }
 
-    // ⚡ 前端本地直接產生雙分頁 Excel (.xlsx)，0 秒完成、100% 不會亂碼！
+    // === 匯出 Excel ===
     function exportExcelLocal() {
       if (pendingSyncCount > 0) {
         alert("尚有資料正在同步寫入雲端，請等幾秒同步完成後再匯出！");
@@ -541,7 +673,6 @@
       try {
         const wb = XLSX.utils.book_new();
 
-        // 1. 建立「已盤點」工作表
         const countedRows = Array.from(countedMap.values()).map(item => ({
           "勾": "√",
           "財產編號": item.barcode,
@@ -557,7 +688,6 @@
         );
         XLSX.utils.book_append_sheet(wb, wsCounted, "已盤點");
 
-        // 2. 建立「保管人清冊(未盤點)」工作表
         const uncountedRows = Array.from(uncountedMap.values()).map(item => ({
           "勾": "",
           "財產編號": item.barcode,
@@ -571,13 +701,12 @@
         );
         XLSX.utils.book_append_sheet(wb, wsUncounted, "未盤點清冊");
 
-        // 產生檔名並直接下載
         const now = new Date();
         const pad = n => String(n).padStart(2, '0');
         const fileName = `財產盤點結果_${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.xlsx`;
         
         XLSX.writeFile(wb, fileName);
-        showStatus(`✅ 已成功匯出 Excel：${fileName}\n（若需完整 31 欄原始會計欄位，亦可直接從 Google 試算表下載）`, "st-success");
+        showStatus(`✅ 已成功匯出 Excel：${fileName}`, "st-success");
       } catch (err) {
         showStatus("❌ 匯出失敗：" + err.message, "st-error");
       }
